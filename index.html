@@ -152,6 +152,27 @@ const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,
 let mode='pending',rows=[],selected=null,chosen=null,sourcePhoto=null,busy=false,previewUrl='',replacing=false,manageable=new Set(),editorBitmap=null,editorTransform={x:0,y:0,zoom:1,angle:0},editorPointer=null,editorCrop=null,editorSelectMode=false,cameraStream=null,cameraFrameId=0,cameraFocusBusy=false,cameraLastDraw=0,cameraStarting=false;
 
 const clean=v=>String(v??'').trim();
+const workspaceParams=new URLSearchParams(location.search);
+const workspaceTarget=workspaceParams.get('workspace')==='1'&&window.parent!==window?clean(workspaceParams.get('workspaceInvoiceId')):'';
+const workspaceOwner=()=>clean(readSession()?.user?.id);
+const initialWorkspaceOwner=workspaceOwner();
+function workspaceMessage(type,extra={}){
+ if(workspaceTarget&&initialWorkspaceOwner&&workspaceOwner()===initialWorkspaceOwner)window.parent.postMessage({type,invoiceId:workspaceTarget,...extra},location.origin);
+}
+function workspaceAccountValid(){return !workspaceTarget||!!initialWorkspaceOwner&&workspaceOwner()===initialWorkspaceOwner;}
+async function loadWorkspaceTarget(){
+ if(busy)return;
+ notice('Loading selected invoice…');$('items').textContent='';
+ try{
+  if(!workspaceAccountValid())throw Error('Account changed. Return to My Recent Invoices.');
+  const d=await rpc('bb_invoice_workspace_scan_target_v1',{p_invoice_id:workspaceTarget});
+  if(!workspaceAccountValid())throw Error('Account changed. Return to My Recent Invoices.');
+  if(!d?.success)throw Error('Selected invoice unavailable.');
+  if(!d.invoice){notice('This invoice is no longer pending scan. Return to refresh your list.');workspaceMessage('bb-invoice-workspace-scan-changed');return;}
+  if(d.invoice.invoiceId!==workspaceTarget)throw Error('Invoice scope mismatch.');
+  notice('');openUpload(d.invoice);
+ }catch(e){notice(e.message||'Could not open selected invoice.');}
+}
 function invoiceMoney(value,currency){
  const cur=clean(currency).toUpperCase()==='KHR'?'KHR':'USD';
  const n=Number(value||0);
@@ -678,6 +699,7 @@ function close(){
 }
 async function upload(){
  if(!selected||!chosen||busy)return;
+ if(!workspaceAccountValid()||(workspaceTarget&&selected.invoiceId!==workspaceTarget)){$('confirmError').textContent='Account or invoice changed. Return to My Recent Invoices.';return;}
  const answer=$('typedInvoice').value.trim();
  if(normalizedInvoice(answer)===null){
   $('confirmError').textContent='Enter the printed invoice number using digits only.';return;
@@ -691,7 +713,7 @@ async function upload(){
   $('confirmModal').hidden=true;$('modal').hidden=false;
   $('uploadMessage').textContent='Enter a replacement audit reason (at least 8 characters).';return;
  }
- busy=true;$('confirmSubmit').disabled=true;$('confirmError').textContent='Uploading securely…';
+ busy=true;workspaceMessage('bb-invoice-workspace-busy',{busy:true});$('confirmSubmit').disabled=true;$('confirmError').textContent='Uploading securely…';
  const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'}[chosen.type];
  const path=selected.invoiceId+'/'+crypto.randomUUID()+'.'+ext;
  try{
@@ -708,13 +730,15 @@ async function upload(){
    await request('/storage/v1/object/'+BUCKET+'/'+encodeURIComponent(path).replace('%2F','/'),{method:'DELETE'}).catch(()=>{});
    throw e;
   }
-  busy=false;close();await load();
+  busy=false;close();
+  if(workspaceTarget){workspaceMessage('bb-invoice-workspace-uploaded');return;}
+  await load();
   notice(replacing?'Picture replaced with staff number confirmation; previous version retained in audit history.':
    'Picture uploaded after staff invoice-number confirmation. Removed from Pending Scan.');
  }catch(e){
   $('confirmError').textContent=e.message;
   if(/number does not match/i.test(e.message))$('typedInvoice').value='';
- }finally{busy=false;$('confirmSubmit').disabled=false;updateComplete()}
+ }finally{busy=false;workspaceMessage('bb-invoice-workspace-busy',{busy:false});$('confirmSubmit').disabled=false;updateComplete()}
 }
 let invoiceViewerRequest=0,viewerSignedUrl='',viewerMode='original',viewerEnhanceStrength='clear';
 let viewerEnhanceVariants=new Map(),viewerEnhanceJobs=new Map(),viewerOriginalDownload=null,viewerEnhanceFailed=new Set();
@@ -856,7 +880,12 @@ async function view(r){
 $('invoiceViewerClose').onclick=closeInvoiceViewer;
 $('invoiceViewer').addEventListener('click',e=>{if(e.target===$('invoiceViewer'))closeInvoiceViewer()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('invoiceViewer').hidden)closeInvoiceViewer()});
-$('pendingTab').onclick=()=>chooseMode('pending');$('uploadedTab').onclick=()=>chooseMode('uploaded');$('refresh').onclick=load;$('search').oninput=render;$('locationFilter').onchange=render;$('close').onclick=close;$('cancel').onclick=close;$('file').onchange=e=>setFile(e.target.files?.[0]);$('pasteClipboard').onclick=pasteFromClipboard;$('camera').onchange=e=>setFile(e.target.files?.[0]);$('takePhotoButton').onclick=startCamera;$('save').onclick=showConfirm;$('confirmSubmit').onclick=upload;$('replaceReason').oninput=updateComplete;
-document.addEventListener('paste',e=>{if($('modal').hidden)return;const f=clipboardFiles(e.clipboardData);if(f){e.preventDefault();pastedFile(f)}});void load();
+$('pendingTab').onclick=()=>chooseMode('pending');$('uploadedTab').onclick=()=>chooseMode('uploaded');$('refresh').onclick=load;$('search').oninput=render;$('locationFilter').onchange=render;$('close').onclick=$('cancel').onclick=()=>{if(busy)return;close();workspaceMessage('bb-invoice-workspace-scan-cancel');};$('file').onchange=e=>setFile(e.target.files?.[0]);$('pasteClipboard').onclick=pasteFromClipboard;$('camera').onchange=e=>setFile(e.target.files?.[0]);$('takePhotoButton').onclick=startCamera;$('save').onclick=showConfirm;$('confirmSubmit').onclick=upload;$('replaceReason').oninput=updateComplete;
+document.addEventListener('paste',e=>{if($('modal').hidden)return;const f=clipboardFiles(e.clipboardData);if(f){e.preventDefault();pastedFile(f)}});if(workspaceTarget){
+ document.querySelector('.tabs').hidden=true;document.querySelector('.filterbar').hidden=true;$('filterCount').hidden=true;
+ $('refresh').onclick=()=>void loadWorkspaceTarget();
+ document.querySelector('.top h1').textContent='Upload Original Invoice';
+ void loadWorkspaceTarget();
+}else void load();
 })();
 </script></body></html>
