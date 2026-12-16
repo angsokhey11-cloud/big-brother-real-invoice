@@ -882,7 +882,7 @@ $('invoiceViewer').addEventListener('click',e=>{if(e.target===$('invoiceViewer')
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('invoiceViewer').hidden)closeInvoiceViewer()});
 $('pendingTab').onclick=()=>chooseMode('pending');$('uploadedTab').onclick=()=>chooseMode('uploaded');$('refresh').onclick=load;$('search').oninput=render;$('locationFilter').onchange=render;$('close').onclick=$('cancel').onclick=()=>{if(busy)return;close();workspaceMessage('bb-invoice-workspace-scan-cancel');};$('file').onchange=e=>setFile(e.target.files?.[0]);$('pasteClipboard').onclick=pasteFromClipboard;$('camera').onchange=e=>setFile(e.target.files?.[0]);$('takePhotoButton').onclick=startCamera;$('save').onclick=showConfirm;$('confirmSubmit').onclick=upload;$('replaceReason').oninput=updateComplete;
 document.addEventListener('paste',e=>{if($('modal').hidden)return;const f=clipboardFiles(e.clipboardData);if(f){e.preventDefault();pastedFile(f)}});if(workspaceTarget){
- document.querySelector('.tabs').hidden=true;document.querySelector('.filterbar').hidden=true;$('filterCount').hidden=true;
+ document.querySelector('.tabs').style.display='none';document.querySelector('.filterbar').style.display='none';$('filterCount').hidden=true;
  $('refresh').onclick=()=>void loadWorkspaceTarget();
  document.querySelector('.top h1').textContent='Upload Original Invoice';
  void loadWorkspaceTarget();
